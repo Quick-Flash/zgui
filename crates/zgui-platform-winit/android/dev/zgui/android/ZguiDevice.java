@@ -10,6 +10,7 @@ import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
 import android.bluetooth.le.BluetoothLeScanner;
 import android.bluetooth.le.ScanCallback;
+import android.bluetooth.le.ScanRecord;
 import android.bluetooth.le.ScanResult;
 import android.content.Context;
 import android.content.Intent;
@@ -30,6 +31,9 @@ import android.media.MediaRecorder;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkRequest;
+import android.net.wifi.WifiNetworkSpecifier;
 import android.net.NetworkCapabilities;
 import android.os.BatteryManager;
 import android.os.Build;
@@ -38,6 +42,7 @@ import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.util.SparseArray;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.view.InputDevice;
@@ -86,6 +91,7 @@ final class ZguiDevice {
         }
         case "power": return power(c);
         case "network": return network(c);
+        case "wifi.join": wifiJoin(c, token, a[0], a[1]); return null;
         case "wake": {
             PowerManager.WakeLock lock = c.getSystemService(PowerManager.class)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "zgui:" + token);
@@ -234,7 +240,8 @@ final class ZguiDevice {
             @Override public void onScanResult(int type, ScanResult result) {
                 String name = null;
                 try { name = result.getDevice().getName(); } catch (SecurityException noConnectPermission) { /* Address only. */ }
-                Zgui.next(token, result.getDevice().getAddress(), Zgui.str(name), Integer.toString(result.getRssi()));
+                Zgui.next(token, result.getDevice().getAddress(), Zgui.str(name), Integer.toString(result.getRssi()),
+                    manufacturerData(result.getScanRecord()));
             }
             @Override public void onScanFailed(int code) {
                 Zgui.fail(token, new IllegalStateException("BLE scan failed: " + code));
@@ -244,6 +251,19 @@ final class ZguiDevice {
         Zgui.active.put(token, () -> {
             try { scanner.stopScan(callback); } catch (RuntimeException adapterOff) { /* Already stopped. */ }
         });
+    }
+
+    /** Manufacturer data as "id:hex" entries, comma separated. */
+    private static String manufacturerData(ScanRecord record) {
+        if (record == null) return "";
+        SparseArray<byte[]> data = record.getManufacturerSpecificData();
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < data.size(); i++) {
+            if (out.length() > 0) out.append(',');
+            out.append(data.keyAt(i)).append(':');
+            for (byte b : data.valueAt(i)) out.append(String.format("%02x", b));
+        }
+        return out.toString();
     }
 
     private static void bleConnect(Context c, long token, String address) {
@@ -334,6 +354,35 @@ final class ZguiDevice {
             Zgui.bool(caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))[0],
             Zgui.bool(caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))[0],
             Zgui.bool(caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))[0]};
+    }
+
+    /** Joins a WPA2 network with no internet and binds the process to it while it is available. */
+    private static void wifiJoin(Context c, long token, String ssid, String password) {
+        if (Build.VERSION.SDK_INT < 29) throw new IllegalStateException("joining a Wi-Fi network needs Android 10");
+        ConnectivityManager connectivity = c.getSystemService(ConnectivityManager.class);
+        NetworkRequest request = new NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .setNetworkSpecifier(new WifiNetworkSpecifier.Builder().setSsid(ssid).setWpa2Passphrase(password).build())
+            .build();
+        ConnectivityManager.NetworkCallback callback = new ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(Network network) {
+                connectivity.bindProcessToNetwork(network);
+                Zgui.next(token, "available");
+            }
+            @Override public void onLost(Network network) {
+                connectivity.bindProcessToNetwork(null);
+                Zgui.next(token, "lost");
+            }
+            @Override public void onUnavailable() {
+                Zgui.next(token, "unavailable");
+            }
+        };
+        connectivity.requestNetwork(request, callback);
+        Zgui.active.put(token, () -> {
+            connectivity.bindProcessToNetwork(null);
+            try { connectivity.unregisterNetworkCallback(callback); } catch (IllegalArgumentException gone) { /* Already released. */ }
+        });
     }
 
     // Audio

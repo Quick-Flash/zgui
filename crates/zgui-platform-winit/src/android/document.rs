@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 pub struct Document {
     /// Content URI. [`reopen`] opens it again later.
     pub uri: String,
+    /// Name the document provider shows; empty when it has none.
+    pub name: String,
     /// Open file: readable for [`open`], writable for [`create`].
     pub file: File,
 }
@@ -20,7 +22,25 @@ fn picked(reply: jvm::Reply) -> Result<Option<Document>, String> {
     let mut text = text.into_iter();
     let uri = text.next().unwrap_or_default();
     let file = jvm::file(&text.next().unwrap_or_default())?;
-    Ok(Some(Document { uri, file }))
+    let name = text.next().unwrap_or_default();
+    Ok(Some(Document { uri, name, file }))
+}
+
+fn picked_many(reply: jvm::Reply) -> Result<Option<Vec<Document>>, String> {
+    let Some(text) = reply.result()? else {
+        return Ok(None);
+    };
+    text.chunks(3)
+        .map(|entry| {
+            let field = |i: usize| entry.get(i).map_or("", String::as_str);
+            Ok(Document {
+                uri: field(0).to_owned(),
+                name: field(2).to_owned(),
+                file: jvm::file(field(1))?,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()
+        .map(Some)
 }
 
 /// Lets the user pick a document of type `mime`, such as `"*/*"`. `callback` receives `None`
@@ -34,6 +54,19 @@ pub fn open(
     callback: impl FnOnce(Result<Option<Document>, String>) + Send + 'static,
 ) -> Result<(), String> {
     jvm::once("host.open", &[mime], move |reply| callback(picked(reply)))
+}
+
+/// Lets the user pick one or more documents of type `mime`. `callback` receives `None` when
+/// the user cancels.
+///
+/// # Errors
+///
+/// No activity is visible in this process, or the JNI call failed.
+pub fn open_many(
+    mime: &str,
+    callback: impl FnOnce(Result<Option<Vec<Document>>, String>) + Send + 'static,
+) -> Result<(), String> {
+    jvm::once("host.open.many", &[mime], move |reply| callback(picked_many(reply)))
 }
 
 /// Lets the user create a document with suggested `name` and type `mime`. `callback` receives

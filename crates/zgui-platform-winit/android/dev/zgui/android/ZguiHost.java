@@ -99,6 +99,7 @@ public final class ZguiHost
         switch (op) {
         case "host.permissions": Zgui.onMain(token, () -> permissions(token, a)); return null;
         case "host.open": Zgui.onMain(token, () -> openDocument(token, a[0])); return null;
+        case "host.open.many": Zgui.onMain(token, () -> openDocuments(token, a[0])); return null;
         case "host.create": Zgui.onMain(token, () -> createDocument(token, a[0], a[1])); return null;
         case "host.camera": Zgui.onMain(token, () -> camera(token)); return null;
         case "host.account":
@@ -185,8 +186,42 @@ public final class ZguiHost
             try {
                 activity.getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
             } catch (SecurityException notPersistable) { /* Access lasts while the process lives. */ }
-            Zgui.ok(token, uri.toString(), Integer.toString(activity.getContentResolver().openFileDescriptor(uri, "r").detachFd()));
+            Zgui.ok(token, uri.toString(), Integer.toString(activity.getContentResolver().openFileDescriptor(uri, "r").detachFd()),
+                displayName(uri));
         });
+    }
+
+    /** Replies with a (uri, descriptor, name) triple for each picked document. */
+    private void openDocuments(long token, String mime) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType(mime).addCategory(Intent.CATEGORY_OPENABLE)
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        forResult(token, intent, (code, data) -> {
+            if (code != Activity.RESULT_OK || data == null) { Zgui.cancelled(token); return; }
+            java.util.List<Uri> uris = new java.util.ArrayList<>();
+            android.content.ClipData clip = data.getClipData();
+            if (clip != null) {
+                for (int i = 0; i < clip.getItemCount(); i++) uris.add(clip.getItemAt(i).getUri());
+            } else if (data.getData() != null) {
+                uris.add(data.getData());
+            }
+            if (uris.isEmpty()) { Zgui.cancelled(token); return; }
+            java.util.List<String> out = new java.util.ArrayList<>();
+            for (Uri uri : uris) {
+                out.add(uri.toString());
+                out.add(Integer.toString(activity.getContentResolver().openFileDescriptor(uri, "r").detachFd()));
+                out.add(displayName(uri));
+            }
+            Zgui.ok(token, out.toArray(new String[0]));
+        });
+    }
+
+    /** The name the provider shows for `uri`; empty when it has none. */
+    private String displayName(Uri uri) {
+        try (android.database.Cursor cursor = activity.getContentResolver().query(
+                uri, new String[] {android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) return Zgui.str(cursor.getString(0));
+        } catch (RuntimeException unreadable) { /* No name. */ }
+        return "";
     }
 
     private void createDocument(long token, String name, String mime) {
@@ -194,7 +229,8 @@ public final class ZguiHost
             .putExtra(Intent.EXTRA_TITLE, name), (code, data) -> {
             if (code != Activity.RESULT_OK || data == null || data.getData() == null) { Zgui.cancelled(token); return; }
             Uri uri = data.getData();
-            Zgui.ok(token, uri.toString(), Integer.toString(activity.getContentResolver().openFileDescriptor(uri, "w").detachFd()));
+            Zgui.ok(token, uri.toString(), Integer.toString(activity.getContentResolver().openFileDescriptor(uri, "w").detachFd()),
+                displayName(uri));
         });
     }
 

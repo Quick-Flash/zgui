@@ -95,6 +95,42 @@ pub fn network() -> Result<Option<Network>, String> {
     }))
 }
 
+/// State of a Wi-Fi network that [`join_wifi`] asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WifiLink {
+    /// Connected. The process sends its traffic through this network.
+    Available,
+    /// The connection ended. The process uses the default network again.
+    Lost,
+    /// The user declined, or the network was not found.
+    Unavailable,
+}
+
+/// Joins the WPA2 network `ssid` (one without internet access, such as a device's own access
+/// point) and sends the traffic of the process through it while it is available. The user
+/// confirms the first time. `callback` receives each change until the guard drops. Needs
+/// Android 10 and `CHANGE_NETWORK_STATE` in the manifest.
+///
+/// # Errors
+///
+/// The Android version is too old, or the JNI call failed.
+pub fn join_wifi(
+    ssid: &str,
+    password: &str,
+    callback: impl Fn(WifiLink) + Send + 'static,
+) -> Result<super::Guard, String> {
+    jvm::many("wifi.join", &[ssid, password], move |reply| {
+        if reply.code != jvm::OK {
+            return;
+        }
+        callback(match reply.get(0) {
+            "available" => WifiLink::Available,
+            "lost" => WifiLink::Lost,
+            _ => WifiLink::Unavailable,
+        });
+    })
+}
+
 /// Asks the launcher to pin a shortcut with `label`. Tapping it opens the application with
 /// `payload`.
 ///

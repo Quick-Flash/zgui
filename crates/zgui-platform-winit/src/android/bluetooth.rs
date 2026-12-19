@@ -13,6 +13,32 @@ pub struct Device {
     pub name: Option<String>,
     /// Signal strength in dBm.
     pub rssi: i32,
+    /// Manufacturer-specific data of the advertisement: company identifier and bytes.
+    pub manufacturer: Vec<(u16, Vec<u8>)>,
+}
+
+impl Device {
+    /// Manufacturer-specific data that `company` advertised.
+    pub fn manufacturer_data(&self, company: u16) -> Option<&[u8]> {
+        self.manufacturer
+            .iter()
+            .find(|(id, _)| *id == company)
+            .map(|(_, data)| data.as_slice())
+    }
+}
+
+/// Parses "id:hex" entries, comma separated. Skips malformed entries.
+fn parse_manufacturer(text: &str) -> Vec<(u16, Vec<u8>)> {
+    text.split(',')
+        .filter_map(|entry| {
+            let (id, hex) = entry.split_once(':')?;
+            let bytes = (0..hex.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok())
+                .collect::<Option<Vec<u8>>>()?;
+            Some((id.parse().ok()?, bytes))
+        })
+        .collect()
 }
 
 /// Sends each advertisement to `callback` until the guard drops.
@@ -27,6 +53,7 @@ pub fn scan(mut callback: impl FnMut(Device) + Send + 'static) -> Result<Guard, 
                 address: reply.get(0).to_owned(),
                 name: Some(reply.get(1).to_owned()).filter(|name| !name.is_empty()),
                 rssi: reply.get(2).parse().unwrap_or(0),
+                manufacturer: parse_manufacturer(reply.get(3)),
             });
         }
     })
@@ -63,4 +90,17 @@ pub fn connect(
             _ => Gatt::Disconnected(reply.get(1).parse().unwrap_or(-1)),
         });
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_manufacturer;
+
+    #[test]
+    fn parses_manufacturer_data() {
+        assert_eq!(parse_manufacturer(""), Vec::new());
+        assert_eq!(parse_manufacturer("65535:0102ff"), vec![(65535, vec![1, 2, 255])]);
+        assert_eq!(parse_manufacturer("76:,6:0a"), vec![(76, vec![]), (6, vec![10])]);
+        assert_eq!(parse_manufacturer("x:01,7:0"), Vec::new());
+    }
 }
