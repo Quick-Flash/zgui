@@ -13,8 +13,8 @@ pub struct Intent {
     pub data: Option<String>,
     /// Shared text.
     pub text: Option<String>,
-    /// Shared file as a content URI; read it with [`document::reopen`](super::document::reopen).
-    pub stream: Option<String>,
+    /// Shared files as content URIs; read them with [`document::shared`](super::document::shared).
+    pub streams: Vec<String>,
     /// MIME type.
     pub mime: Option<String>,
     /// Payload of a notification, shortcut or widget tap.
@@ -49,7 +49,7 @@ pub(crate) fn arrived() {
             action: some(&item[0]),
             data: some(&item[1]),
             text: some(&item[2]),
-            stream: some(&item[3]),
+            streams: item[3].lines().map(String::from).collect(),
             mime: some(&item[4]),
             payload: some(&item[5]),
         });

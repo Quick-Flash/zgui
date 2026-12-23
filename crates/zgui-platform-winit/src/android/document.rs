@@ -98,6 +98,19 @@ pub fn reopen(uri: &str, write: bool) -> Result<File, String> {
     )?)
 }
 
+/// Opens a file another application shared, a content URI from an
+/// [`Intent`](super::intent::Intent), for reading.
+///
+/// # Errors
+///
+/// The application has no access, or the document no longer exists.
+pub fn shared(uri: &str) -> Result<Document, String> {
+    let mut reply = jvm::call("content", 0, &[uri, "r"])?.into_iter();
+    let file = jvm::file(&reply.next().unwrap_or_default())?;
+    let name = reply.next().unwrap_or_default();
+    Ok(Document { uri: uri.to_owned(), name, file })
+}
+
 /// Directory whose files [`share_file`] and other applications can reach through `ZguiFiles`.
 ///
 /// # Errors

@@ -187,7 +187,7 @@ public final class ZguiHost
                 activity.getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
             } catch (SecurityException notPersistable) { /* Access lasts while the process lives. */ }
             Zgui.ok(token, uri.toString(), Integer.toString(activity.getContentResolver().openFileDescriptor(uri, "r").detachFd()),
-                displayName(uri));
+                Zgui.displayName(activity, uri));
         });
     }
 
@@ -209,19 +209,10 @@ public final class ZguiHost
             for (Uri uri : uris) {
                 out.add(uri.toString());
                 out.add(Integer.toString(activity.getContentResolver().openFileDescriptor(uri, "r").detachFd()));
-                out.add(displayName(uri));
+                out.add(Zgui.displayName(activity, uri));
             }
             Zgui.ok(token, out.toArray(new String[0]));
         });
-    }
-
-    /** The name the provider shows for `uri`; empty when it has none. */
-    private String displayName(Uri uri) {
-        try (android.database.Cursor cursor = activity.getContentResolver().query(
-                uri, new String[] {android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-            if (cursor != null && cursor.moveToFirst()) return Zgui.str(cursor.getString(0));
-        } catch (RuntimeException unreadable) { /* No name. */ }
-        return "";
     }
 
     private void createDocument(long token, String name, String mime) {
@@ -230,7 +221,7 @@ public final class ZguiHost
             if (code != Activity.RESULT_OK || data == null || data.getData() == null) { Zgui.cancelled(token); return; }
             Uri uri = data.getData();
             Zgui.ok(token, uri.toString(), Integer.toString(activity.getContentResolver().openFileDescriptor(uri, "w").detachFd()),
-                displayName(uri));
+                Zgui.displayName(activity, uri));
         });
     }
 

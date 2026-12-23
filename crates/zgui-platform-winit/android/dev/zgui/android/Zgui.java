@@ -154,7 +154,8 @@ public final class Zgui {
             return null;
         }
         case "content":
-            return new String[] {Integer.toString(c.getContentResolver().openFileDescriptor(Uri.parse(a[0]), a[1]).detachFd())};
+            return new String[] {Integer.toString(c.getContentResolver().openFileDescriptor(Uri.parse(a[0]), a[1]).detachFd()),
+                displayName(c, Uri.parse(a[0]))};
         case "share.file": shareFile(c, a[0], a[1]); return null;
         case "settings": settings(c, a[0]); return null;
         case "shortcut": shortcut(c, a); return null;
@@ -177,16 +178,30 @@ public final class Zgui {
         return ZguiDevice.bytes(op, a, data);
     }
 
+    /** The name the provider shows for `uri`; empty when it has none. */
+    static String displayName(Context c, Uri uri) {
+        try (android.database.Cursor cursor = c.getContentResolver().query(
+                uri, new String[] {android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) return str(cursor.getString(0));
+        } catch (RuntimeException unreadable) { /* No name. */ }
+        return "";
+    }
+
     /** Queues an incoming intent for Rust; Rust drains the queue through "intents". */
     @SuppressWarnings("deprecation")
     static void intent(Intent intent) {
         if (intent == null) return;
-        Object text = null, stream = null;
+        Object text = null;
+        List<Uri> streams = new ArrayList<>();
         if (Intent.ACTION_SEND.equals(intent.getAction())) {
             text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
-            stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            Uri stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (stream != null) streams.add(stream);
+        } else if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
+            List<Uri> many = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (many != null) streams = many;
         }
-        String[] item = {str(intent.getAction()), str(intent.getDataString()), str(text), str(stream),
+        String[] item = {str(intent.getAction()), str(intent.getDataString()), str(text), android.text.TextUtils.join("\n", streams),
             str(intent.getType()), str(intent.getStringExtra(PAYLOAD))};
         synchronized (intents) { intents.addAll(Arrays.asList(item)); }
         try { event("intent", new String[0]); } catch (UnsatisfiedLinkError notAttached) { /* Rust drains later. */ }

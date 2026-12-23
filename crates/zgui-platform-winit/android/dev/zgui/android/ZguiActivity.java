@@ -20,7 +20,8 @@ public class ZguiActivity extends NativeActivity {
         super.onCreate(state);
         // winit must not also read a native input queue, or input would arrive twice.
         getWindow().takeInputQueue(null);
-        Zgui.intent(getIntent());
+        // Reopened from the recent apps or by the system: that intent was handled before.
+        if (state == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) Zgui.intent(getIntent());
     }
 
     @Override protected void onNewIntent(Intent intent) {
