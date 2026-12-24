@@ -318,6 +318,11 @@ impl Window {
                         Some(node) => self.scroll_chain(node),
                         None => Vec::new(),
                     };
+                    // The row under the finger moves with it, so the lift is over the row that was
+                    // pressed. It is the end of a scroll, not a click.
+                    if !self.panning.is_empty() {
+                        self.router.forget_press(*pointer);
+                    }
                 }
                 zgui_input::Gesture::PanMove { by, .. } => {
                     if self.panning.is_empty() {

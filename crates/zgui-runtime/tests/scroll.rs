@@ -686,6 +686,93 @@ fn a_finger_dragged_up_the_list_scrolls_it_and_a_flick_keeps_it_going() {
 }
 
 #[test]
+fn a_finger_that_scrolled_the_list_does_not_click_the_row_it_lifts_over() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    let clicks = Rc::new(Cell::new(0u32));
+    let counter = Rc::clone(&clicks);
+    let mut harness = support::app_with_text(CSS, move |cx: &mut zgui_view::BuildCx<'_>| {
+        use zgui_view::{IntoView, View};
+        let mut port = zgui_elements::column().class("port");
+        for _ in 0..200 {
+            let counter = Rc::clone(&counter);
+            port = port.child(zgui_elements::control().class("row").on(
+                zgui_view::events::CLICK,
+                move |_: &mut zgui_view::EventCx<'_, _>| counter.set(counter.get() + 1),
+            ));
+        }
+        Box::new(
+            zgui_elements::column()
+                .class("root")
+                .child(port)
+                .into_view()
+                .build(cx),
+        )
+    });
+    harness.settle(8);
+
+    // The control: a finger that stays where it is does click.
+    drag_finger(&mut harness, 90.0, &[(91.0, 40)]);
+    assert_eq!(clicks.get(), 1, "a tap clicks the row");
+
+    // The row goes along with the finger, so the lift is over the row that was pressed.
+    let before = topmost_row_top(window(&harness), 20.0);
+    for (y, at) in [(70.0, 200), (50.0, 400), (50.0, 900)] {
+        // One frame for each move, as on a screen, so that the hit test sees the moved rows.
+        touch(
+            &mut harness,
+            if at == 200 { Some(90.0) } else { None },
+            y,
+            at,
+            at == 900,
+        );
+    }
+    assert!(
+        topmost_row_top(window(&harness), 20.0) < before - 30.0,
+        "the finger scrolled the list"
+    );
+    assert_eq!(
+        clicks.get(),
+        1,
+        "the lift that ended a scroll clicked a row"
+    );
+}
+
+/// One step of a slow drag, with the frame it draws: pressed at `down` first, lifted if `up`.
+fn touch(
+    harness: &mut zgui_platform_headless::Harness<zgui_runtime::Runtime>,
+    down: Option<f32>,
+    to: f32,
+    at: u64,
+    up: bool,
+) {
+    use zgui_vocab::PointerAction::{Moved, Pressed, Released};
+    let steps = [
+        (Pressed, down),
+        (Moved, Some(to)),
+        (Released, up.then_some(to)),
+    ];
+    for (action, y) in steps {
+        let Some(y) = y else { continue };
+        harness.deliver_to_first(SurfaceEvent::Pointer {
+            action,
+            event: zgui_vocab::PointerEvent {
+                id: zgui_vocab::PointerId::new(1),
+                kind: zgui_vocab::PointerKind::Touch,
+                primary: true,
+                position: Point::<CssPx, Css>::new(CssPx(200.0), CssPx(y)),
+                button: Some(zgui_vocab::PointerButton::Primary),
+                pressure: None,
+            },
+            modifiers: Modifiers::NONE,
+            timestamp: Timestamp::from_origin(std::time::Duration::from_millis(at)),
+        });
+        harness.settle(4);
+    }
+}
+
+#[test]
 fn a_drag_that_leaves_the_scrollport_keeps_carrying_the_list_it_started_on() {
     // The commonest drag there is. The content follows the contact, so the contact reaches the
     // edge of the scrollport long before the gesture ends — and a container looked up from where
