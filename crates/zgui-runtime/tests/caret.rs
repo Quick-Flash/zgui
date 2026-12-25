@@ -957,6 +957,7 @@ fn native_editor_updates_selection_and_rejects_late_field_callbacks() {
     let target = script.editor.get().unwrap().as_u64();
     script.deliver(SurfaceEvent::NativeText {
         target,
+        revision: 1,
         text: "hello world".into(),
         selection: (6, 11),
     });
@@ -964,6 +965,7 @@ fn native_editor_updates_selection_and_rejects_late_field_callbacks() {
     // Stale callbacks must neither alter value nor move selection.
     script.deliver(SurfaceEvent::NativeText {
         target: target.wrapping_add(1),
+        revision: 2,
         text: "wrong field".into(),
         selection: (0, 0),
     });

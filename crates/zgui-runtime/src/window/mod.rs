@@ -425,6 +425,8 @@ pub struct Window {
     ime: zgui_input::Ime,
     /// Platform events that arrived since the last frame.
     queued: Vec<crate::window::input::Queued>,
+    /// The field an OS editor last edited, and the revision of that edit.
+    native_edit: (u64, u64),
     /// The window's own reactive scope.
     scope: Option<zgui_reactive::Mounted>,
     /// The mounted view, held because dropping it unmounts the tree.
@@ -816,6 +818,7 @@ impl Window {
             pastes: Vec::new(),
             ime: zgui_input::Ime::new(),
             queued: Vec::new(),
+            native_edit: (0, 0),
             scope: Some(scope),
             view: Some(built),
             _sheets: sheets,

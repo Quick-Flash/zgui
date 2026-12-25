@@ -26,7 +26,6 @@ struct Bridge {
     app: AndroidApp,
     host: Global<JObject<'static>>,
     proxy: EventLoopProxy<UserEvent>,
-    acknowledged: u64,
     last: Option<(SurfaceId, NativeTextInput)>,
     touching: bool,
 }
@@ -193,7 +192,6 @@ pub(crate) fn attach(app: AndroidApp, proxy: EventLoopProxy<UserEvent>) {
                 app,
                 host,
                 proxy,
-                acknowledged: 0,
                 last: None,
                 touching: false,
             }));
@@ -210,19 +208,6 @@ pub(crate) fn dispatch_input(event: zgui_platform::SurfaceEvent) {
     }
 }
 
-pub(crate) fn acknowledge(surface: SurfaceId, target: u64, revision: u64) {
-    if let Some(bridge) = BRIDGE.get() {
-        let mut bridge = bridge.lock().expect("Android editor lock");
-        if bridge
-            .last
-            .as_ref()
-            .is_some_and(|(owner, state)| *owner == surface && state.target == target)
-        {
-            bridge.acknowledged = bridge.acknowledged.max(revision);
-        }
-    }
-}
-
 pub(crate) fn update(surface: SurfaceId, state: Option<NativeTextInput>, scale: f64) {
     let Some(bridge) = BRIDGE.get() else {
         return;
@@ -233,10 +218,9 @@ pub(crate) fn update(surface: SurfaceId, state: Option<NativeTextInput>, scale: 
         return;
     }
     if bridge.last.as_ref().map(|(_, s)| s.target) != next.as_ref().map(|(_, s)| s.target) {
-        bridge.acknowledged = 0;
         bridge.touching = false;
     }
-    let ack = bridge.acknowledged;
+    let ack = next.as_ref().map_or(0, |(_, s)| s.revision);
     let result = host(&bridge, |env, host| {
         let state = next.as_ref().map(|(_, s)| s);
         let value = state.map_or("", |s| s.text.as_str());

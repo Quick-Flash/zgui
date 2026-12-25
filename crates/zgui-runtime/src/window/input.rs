@@ -454,12 +454,14 @@ impl Window {
         let edited = match event {
             SurfaceEvent::NativeText {
                 target,
+                revision,
                 text,
                 selection,
             } => {
                 if node.as_u64() != *target {
                     return false;
                 }
+                self.native_edit = (*target, *revision);
                 let document = self.document.borrow();
                 self.editors.native(&document, node, text, *selection)
             }
@@ -738,6 +740,11 @@ impl Window {
                 .map_or((text.len(), text.len()), |s| (s.anchor, s.focus));
             Some(zgui_platform::NativeTextInput {
                 target: node.as_u64(),
+                revision: if self.native_edit.0 == node.as_u64() {
+                    self.native_edit.1
+                } else {
+                    0
+                },
                 text,
                 selection,
                 bounds: zgui_geom::Rect::new(

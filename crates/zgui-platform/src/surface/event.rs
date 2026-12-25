@@ -30,6 +30,8 @@ pub enum SurfaceEvent {
     NativeText {
         /// Opaque field identity supplied by runtime.
         target: u64,
+        /// The OS editor's count of its edits, echoed once this one is applied.
+        revision: u64,
         /// Entire value, including provisional composition.
         text: String,
         /// Selection anchor and focus in byte offsets.

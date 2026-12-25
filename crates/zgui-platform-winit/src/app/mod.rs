@@ -336,13 +336,13 @@ impl<A: AppHandler> ApplicationHandler<UserEvent> for WinitApp<A> {
                 text,
                 selection,
             } => {
-                crate::android_host::acknowledge(surface, target, revision);
                 let cx = WinitCx::new(&self.shared, event_loop);
                 self.handler.surface_event(
                     &cx,
                     surface,
                     SurfaceEvent::NativeText {
                         target,
+                        revision,
                         text,
                         selection,
                     },

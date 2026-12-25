@@ -128,6 +128,8 @@ mod tests {
 pub struct NativeTextInput {
     /// Opaque field identity.
     pub target: u64,
+    /// Newest OS edit that `text` includes; zero before the first.
+    pub revision: u64,
     /// Entire current value. Never log this: it may contain a password.
     pub text: String,
     /// Selection anchor and focus, in byte offsets.
